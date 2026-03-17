@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <title>Minesweeper Economy Pro - Đại Sư TSB</title>
+    <style>
+        :root { --bg-panel: #1a1a1a; --bg-shop: #3498db; --bg-item-name: #e74c3c; --bg-price: #ffffff; --text-color: white; --cell-size: 45px; }
+        body { background-color: #121212; display: flex; flex-direction: column; align-items: center; font-family: 'Segoe UI', sans-serif; height: 100vh; margin: 0; justify-content: center; color: var(--text-color); }
+        .main-container { display: flex; gap: 30px; align-items: flex-start; }
+        
+        /* Game Section */
+        #game-panel { background-color: var(--bg-panel); padding: 20px; border-radius: 10px; border: 4px solid #444; display: flex; flex-direction: column; align-items: center; width: 450px; }
+        .wallet-zone { font-size: 2.5rem; color: #2ecc71; font-weight: bold; margin-bottom: 5px; text-shadow: 2px 2px #000; }
+        #status-msg { font-size: 1.1rem; font-weight: bold; margin-bottom: 10px; text-transform: uppercase; color: #f1c40f; height: 50px; text-align: center; }
+        #grid { display: grid; grid-template-columns: repeat(7, var(--cell-size)); grid-template-rows: repeat(7, var(--cell-size)); background: #888; padding: 5px; border: 5px solid #555; }
+        .cell { width: var(--cell-size); height: var(--cell-size); background-color: #bdbdbd; border: 4px solid; border-color: #eee #7b7b7b #7b7b7b #eee; display: flex; align-items: center; justify-content: center; font-weight: bold; cursor: pointer; user-select: none; box-sizing: border-box; font-size: 1.3rem; color: black; position: relative; }
+        .cell.revealed { border: 1px solid #7b7b7b; background-color: #ddd; cursor: default; }
+        .n1 { color: blue; } .n2 { color: green; } .n3 { color: red; } .n4 { color: darkblue; }
+        .mine { background-color: #ff4757 !important; border: 1px solid #7b7b7b !important; }
+        .wrong-flag::after { content: "✕"; position: absolute; color: red; font-size: 2.5rem; font-weight: 100; top: -5px; left: 5px;}
+        #restart-hint { color: #fff; font-size: 0.9rem; margin-top: 10px; visibility: hidden; }
+
+        /* Shop Section */
+        #shop-panel { background-color: var(--bg-shop); padding: 20px; border-radius: 10px; border: 4px solid #fff; width: 350px; height: 480px; display: flex; flex-direction: column; align-items: center; }
+        .item-row { display: flex; align-items: center; justify-content: space-between; background-color: #fff; border: 2px solid #000; margin-bottom: 15px; width: 100%; height: 50px; box-sizing: border-box; }
+        .item-name { background-color: var(--bg-item-name); color: white; display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 0.8rem; padding: 0 5px; height: 100%; border-right: 2px solid #000; flex-grow: 1; text-align: center; }
+        .item-price { color: #2ecc71; display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 1.2rem; min-width: 60px; height: 100%; border-right: 2px solid #000; }
+        .btn-buy { background-color: #f1c40f; color: black; border: none; font-weight: bold; font-size: 0.9rem; padding: 0 15px; height: 100%; cursor: pointer; }
+        .btn-buy:disabled { background-color: #aaa; cursor: not-allowed; }
+        #shop-status { color: #fff; text-align: left; font-size: 0.9rem; margin-top: auto; width: 100%; }
+    </style>
+</head>
+<body oncontextmenu="return false;">
+
+    <div class="main-container">
+        <div id="game-panel">
+            <div class="wallet-zone">Ví tiền: $<span id="balance">0</span></div>
+            <div id="status-msg">HÃY ĐÀO HẾT ĐẤT VÀ CẮM ĐỦ 7 CỜ ĐỂ THẮNG!</div>
+            <div id="grid"></div>
+            <div id="restart-hint">(NHẤN PHÍM BẤT KỲ ĐỂ HỒI SINH)</div>
+        </div>
+
+        <div id="shop-panel">
+            <h2 style="margin:0 0 15px 0;">SHOP NÂNG CẤP</h2>
+            <div class="item-row">
+                <div class="item-name">KHIÊN CHỐNG NỔ</div>
+                <div class="item-price">30 $</div>
+                <button class="btn-buy" id="buy-shield" onclick="buyItem('shield', 30)">MUA</button>
+            </div>
+            <div class="item-row">
+                <div class="item-name">GĂNG X2 TIỀN</div>
+                <div class="item-price">50 $</div>
+                <button class="btn-buy" id="buy-multiplier" onclick="buyItem('multiplier', 50)">MUA</button>
+            </div>
+            <div id="shop-status">
+                <p>🛡️ KHIÊN: <span id="shield-count">KHÔNG</span></p>
+                <p>💰 TỈ LỆ: <span id="money-multiplier">1.0x</span></p>
+                <p>🚩 CỜ ĐÃ CẮM: <span id="current-flags">0</span>/7</p>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const size = 7;
+        const totalMines = 7;
+        let board = [];
+        let firstClick = true;
+        let gameOver = false;
+        let money = parseInt(localStorage.getItem('tsb_money')) || 0;
+        let hasShield = false;
+        let moneyMultiplier = 1;
+
+        function updateUI() {
+            document.getElementById('balance').innerText = money;
+            document.getElementById('shield-count').innerText = hasShield ? "ĐANG CÓ" : "KHÔNG";
+            document.getElementById('money-multiplier').innerText = moneyMultiplier.toFixed(1) + "x";
+            
+            let flagged = 0;
+            board.forEach(row => row.forEach(b => { if(b.flagged) flagged++; }));
+            document.getElementById('current-flags').innerText = flagged;
+
+            document.getElementById('buy-shield').disabled = money < 30 || hasShield || gameOver;
+            document.getElementById('buy-multiplier').disabled = money < 50 || moneyMultiplier > 1 || gameOver;
+            localStorage.setItem('tsb_money', money);
+        }
+
+        function buyItem(type, cost) {
+            if (money >= cost) {
+                money -= cost;
+                if (type === 'shield') hasShield = true;
+                if (type === 'multiplier') moneyMultiplier = 2;
+                updateUI();
+            }
+        }
+
+        function initGame() {
+            const grid = document.getElementById('grid');
+            grid.innerHTML = '';
+            board = [];
+            firstClick = true;
+            gameOver = false;
+            moneyMultiplier = 1; // Reset multiplier mỗi ván mới
+            document.getElementById('status-msg').innerText = "HÃY ĐÀO HẾT ĐẤT VÀ CẮM ĐỦ 7 CỜ ĐỂ THẮNG!";
+            document.getElementById('status-msg').style.color = "#f1c40f";
+            document.getElementById('restart-hint').style.visibility = "hidden";
+
+            for (let r = 0; r < size; r++) {
+                board[r] = [];
+                for (let c = 0; c < size; c++) {
+                    board[r][c] = { r, c, mine: false, revealed: false, flagged: false, count: 0 };
+                    const cell = document.createElement('div');
+                    cell.className = 'cell';
+                    cell.id = `cell-${r}-${c}`;
+                    cell.onmousedown = (e) => {
+                        if (gameOver) { initGame(); return; }
+                        if (e.button === 0) handleLeftClick(r, c);
+                        if (e.button === 2) handleRightClick(r, c);
+                    };
+                    grid.appendChild(cell);
+                }
+            }
+            updateUI();
+        }
+
+        window.onkeydown = () => { if (gameOver) initGame(); };
+
+        function handleLeftClick(r, c) {
+            if (gameOver || board[r][c].flagged || board[r][c].revealed) return;
+            if (firstClick) {
+                placeMines(r, c);
+                calculateNumbers();
+                firstClick = false;
+            }
+
+            if (board[r][c].mine) {
+                if (hasShield) {
+                    hasShield = false;
+                    document.getElementById('status-msg').innerText = "🛡️ KHIÊN ĐÃ ĐỠ ĐÒN! TIẾP TỤC ĐI ĐẠI SƯ!";
+                    reveal(r, c, true); // Hiện ô đó nhưng không chết
+                } else {
+                    money = Math.max(0, money - 1);
+                    endGame(false);
+                }
+            } else {
+                money += (1 * moneyMultiplier);
+                reveal(r, c);
+                checkWin();
+            }
+            updateUI();
+        }
+
+        function handleRightClick(r, c) {
+            if (gameOver || board[r][c].revealed) return;
+            board[r][c].flagged = !board[r][c].flagged;
+            document.getElementById(`cell-${r}-${c}`).innerText = board[r][c].flagged ? '🚩' : '';
+            checkWin();
+            updateUI();
+        }
+
+        function placeMines(exR, exC) {
+            let placed = 0;
+            while (placed < totalMines) {
+                let r = Math.floor(Math.random() * size);
+                let c = Math.floor(Math.random() * size);
+                if (!board[r][c].mine && (Math.abs(r-exR)>1 || Math.abs(c-exC)>1)) {
+                    board[r][c].mine = true;
+                    placed++;
+                }
+            }
+        }
+
+        function calculateNumbers() {
+            for (let r = 0; r < size; r++) {
+                for (let c = 0; c < size; c++) {
+                    if (board[r][c].mine) continue;
+                    let count = 0;
+                    for (let dr = -1; dr <= 1; dr++) {
+                        for (let dc = -1; dc <= 1; dc++) {
+                            if (board[r+dr] && board[r+dr][c+dc] && board[r+dr][c+dc].mine) count++;
+                        }
+                    }
+                    board[r][c].count = count;
+                }
+            }
+        }
+
+        function reveal(r, c, isShielded = false) {
+            if (!board[r] || !board[r][c] || board[r][c].revealed || (board[r][c].flagged && !isShielded)) return;
+            const b = board[r][c];
+            const el = document.getElementById(`cell-${r}-${c}`);
+            b.revealed = true;
+            el.classList.add('revealed');
+            if (isShielded) { el.innerText = "🛡️"; return; }
+            if (b.count > 0) { el.innerText = b.count; el.classList.add('n'+b.count); }
+            else {
+                for (let dr = -1; dr <= 1; dr++) {
+                    for (let dc = -1; dc <= 1; dc++) reveal(r+dr, c+dc);
+                }
+            }
+        }
+
+        function checkWin() {
+            let safeOpened = 0;
+            let correctFlags = 0;
+            let totalFlags = 0;
+            board.forEach(row => row.forEach(b => {
+                if (b.revealed && !b.mine) safeOpened++;
+                if (b.flagged && b.mine) correctFlags++;
+                if (b.flagged) totalFlags++;
+            }));
+
+            // ĐIỀU KIỆN THẮNG KHẮT KHE:
+            if (safeOpened === (size*size - totalMines) && correctFlags === totalMines && totalFlags === totalMines) {
+                endGame(true);
+            }
+        }
+
+        function endGame(won) {
+            gameOver = true;
+            const status = document.getElementById('status-msg');
+            status.innerText = won ? "😎 THẮNG TUYỆT ĐỐI! NGÀI QUÁ ĐỈNH!" : "💥 BÙM! SAI MỘT LY ĐI MỘT DẶM!";
+            status.style.color = won ? "#2ecc71" : "#ff4757";
+            document.getElementById('restart-hint').style.visibility = "visible";
+            
+            board.forEach(row => row.forEach(b => {
+                const el = document.getElementById(`cell-${b.r}-${b.c}`);
+                if (b.mine && !b.flagged) { el.classList.add('revealed', 'mine'); el.innerText = '💣'; }
+                if (!b.mine && b.flagged) { el.classList.add('wrong-flag'); }
+            }));
+        }
+
+        initGame();
+    </script>
+</body>
+</html>
